@@ -1,0 +1,13 @@
+{
+  "mode": "envelope",
+  "dropEvery": 0,
+  "dropCount": 0,
+  "envelope": [
+    { "t": 0,   "bpm": 60,  "word": "开始", "line": "跟着拍子，一拍一下" },
+    { "t": 30,  "bpm": 90,  "word": "加快", "line": "" },
+    { "t": 60,  "bpm": 120, "word": "保持", "line": "别乱" },
+    { "t": 90,  "bpm": 0,   "word": "停",   "line": "手拿开，等我说继续" },
+    { "t": 102, "bpm": 110, "word": "继续", "line": "" },
+    { "t": 130, "bpm": 140, "word": "最后", "line": "到点就不停了" }
+  ]
+}

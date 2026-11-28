@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#140a13">
+<title>节拍</title>
+<style>
+  :root {
+    --c1: #2b1328; --c2: #180c17; --c3: #120911;
+    --a: #7a2457; --b: #3c2470;
+    --ink: #f4e6ec; --dim: #b99aab;
+    --line: rgba(255,255,255,.10);
+    --accent: #ff8fb1;
+  }
+  html[data-cue="fast"] { --c1: #5a1a3d; --c2: #200a1b; --c3: #150911; --a: #a5285f; --b: #6d1f4a; }
+  html[data-cue="slow"] { --c1: #5e2e15; --c2: #220f11; --c3: #140a0d; --a: #a8502a; --b: #6b2c1c; }
+  html[data-cue="stop"] { --c1: #2f2166; --c2: #150f28; --c3: #0e0a18; --a: #4f3fb0; --b: #2c2373; }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--c3); color: var(--ink);
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+    transition: background .8s ease;
+  }
+
+  .field {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden;
+    background: radial-gradient(130% 75% at 50% 28%, var(--c1) 0%, var(--c2) 64%, var(--c3) 100%);
+    transition: background .8s ease;
+  }
+  .field::before, .field::after {
+    content: ""; position: absolute; width: 72vmax; height: 72vmax; border-radius: 50%;
+    pointer-events: none; opacity: .5;
+    background: radial-gradient(closest-side, var(--a), transparent);
+    transition: background .8s ease;
+  }
+  .field::before { left: -26vmax; top: -30vmax; animation: driftA 24s ease-in-out infinite alternate; }
+  .field::after  { right: -30vmax; bottom: -32vmax; opacity: .45;
+    background: radial-gradient(closest-side, var(--b), transparent);
+    animation: driftB 31s ease-in-out infinite alternate; }
+  @keyframes driftA { from { transform: translate3d(0,0,0) scale(1); } to { transform: translate3d(30%,36%,0) scale(1.18); } }
+  @keyframes driftB { from { transform: translate3d(0,0,0) scale(1.08); } to { transform: translate3d(-33%,-28%,0) scale(.92); } }
+  @media (prefers-reduced-motion: reduce) { .field::before, .field::after { animation: none; } }
+
+  .app {
+    position: fixed; top: 0; bottom: 0; left: 0; right: 0;
+    max-width: 560px; margin: 0 auto; z-index: 1;
+    display: flex; flex-direction: column;
+    padding: max(14px, env(safe-area-inset-top)) 18px max(14px, env(safe-area-inset-bottom));
+    overflow: hidden;
+  }
+
+  .top { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .remain { font-size: 12.5px; letter-spacing: .2em; color: var(--dim); }
+  .bar { width: 58%; height: 1px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s linear; }
+
+  /* 主体：球 | 字 | 热度条 */
+  .body { flex: 1 1 0; min-height: 0; display: flex; align-items: center; gap: 14px; padding: 8px 0; }
+
+  .left { flex: none; width: 40px; display: flex; justify-content: center; height: min(320px, 50vh); }
+  .rail {
+    position: relative; width: 2px; height: 100%;
+    background: linear-gradient(to bottom, rgba(255,255,255,.03), rgba(255,255,255,.16), rgba(255,255,255,.03));
+    border-radius: 1px;
+  }
+  .ball {
+    position: absolute; left: 50%; transform: translate(-50%,-50%);
+    width: 16px; height: 16px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 32%, #fff, var(--accent) 58%);
+    will-change: top;
+  }
+  .ball::after {
+    content: ""; position: absolute; inset: -9px; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255,143,177,.32), transparent);
+  }
+  .ball[data-dim="1"] { opacity: .3; }
+  .ball[data-dim="1"]::after { opacity: 0; }
+  .tick { position: absolute; left: 50%; width: 14px; height: 1px; margin-left: -7px; background: rgba(255,255,255,.10); }
+
+  .right {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column;
+    justify-content: center; align-items: flex-start; gap: 7px;
+  }
+  .word {
+    font-family: "Songti SC", "STSong", "SimSun", serif;
+    font-size: clamp(28px, 7.6vw, 54px); font-weight: 700; line-height: 1.05;
+    letter-spacing: .1em;
+  }
+  .chip {
+    padding: 4px 11px; border-radius: 999px;
+    border: 1px solid var(--line); font-size: 11.5px; letter-spacing: .08em; color: var(--dim);
+  }
+  .say { font-size: 14.5px; line-height: 1.5; letter-spacing: .04em; opacity: .94; max-height: 3em; overflow: hidden; }
+
+  /* 热度条：点一下涨，按住退潮；W/S 也能控 */
+  .heatwrap { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .heatkey { font-size: 9px; letter-spacing: .08em; color: var(--dim); opacity: .65; white-space: nowrap; }
+  .heat {
+    flex: none; width: 34px; height: min(320px, 50vh);
+    position: relative; border: 1px solid var(--line); border-radius: 17px;
+    overflow: hidden; display: flex; align-items: flex-end;
+    touch-action: none; cursor: pointer;
+  }
+  .heat-fill {
+    width: 100%; height: 0; border-radius: 0 0 16px 16px;
+    background: linear-gradient(to top, rgba(255,143,177,.9), rgba(255,143,177,.35));
+    transition: height .1s linear, background .3s;
+  }
+  .heat[data-edge="1"] { border-color: rgba(255,120,150,.6); }
+  .heat[data-edge="1"] .heat-fill { background: linear-gradient(to top, #ff6b8f, #ff9db8); }
+  .heat-pct {
+    position: absolute; left: 0; right: 0; bottom: 6px; text-align: center;
+    font-size: 9.5px; letter-spacing: .02em; color: #fff; opacity: .85; pointer-events: none;
+  }
+  .heat-top {
+    position: absolute; left: 0; right: 0; top: -20px; text-align: center;
+    font-size: 9px; color: var(--dim); letter-spacing: .1em; pointer-events: none;
+  }
+
+  /* 统计 */
+  .stats {
+    flex: none; display: flex; justify-content: center; gap: 34px;
+    padding: 6px 0 8px; font-variant-numeric: tabular-nums;
+  }
+  .stats > div { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .stats b { font-size: 17px; font-weight: 600; letter-spacing: .04em; }
+  .stats span { font-size: 10.5px; color: var(--dim); letter-spacing: .16em; }
+
+  .foot { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; }
+
+  .hit {
+    flex: 1; height: 50px;
+    border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.055); color: var(--dim);
+    font-size: 15px; letter-spacing: .16em; font-family: inherit;
+    transition: background .15s, color .15s, border-color .15s, transform .1s;
+  }
+  .hit:active { transform: scale(.985); }
+  .hit[data-on="1"] { background: rgba(255,120,150,.16); border-color: rgba(255,143,177,.55); color: #ffd9e3; }
+
+  .mark {
+    flex: none; height: 38px; padding: 0 14px;
+    border-radius: 999px; border: 1px solid var(--line);
+    background: none; color: var(--dim); opacity: .75;
+    font-size: 12px; letter-spacing: .12em; font-family: inherit;
+    transition: color .15s, border-color .15s, opacity .15s;
+  }
+  .mark:active, .mark[data-flash="1"] { color: #ffd9e3; border-color: rgba(255,143,177,.6); opacity: 1; }
+
+  .hint {
+    position: fixed; left: 0; right: 0; bottom: 11vh; text-align: center;
+    font-size: 14px; letter-spacing: .1em; color: var(--dim);
+    pointer-events: none; transition: opacity .5s; z-index: 2;
+  }
+</style>
+</head>
+<body>
+<div class="field"></div>
+<div class="app">
+  <div class="top">
+    <div class="remain" id="remain"></div>
+    <div class="bar"><i id="prog"></i></div>
+  </div>
+
+  <div class="body">
+    <div class="left"><div class="rail" id="rail"></div></div>
+    <div class="right">
+      <div class="word" id="word">停</div>
+      <div class="chip" id="chip">—</div>
+      <div class="say" id="say"></div>
+    </div>
+    <div class="heatwrap">
+      <div class="heat" id="heat" title="点一下加，按住退潮；也可用 W / S">
+        <div class="heat-fill" id="heatFill"></div>
+        <div class="heat-pct" id="heatPct">0%</div>
+      </div>
+      <div class="heatkey">W 升 · S 降</div>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div><b id="statStop">0</b><span>忍住</span></div>
+    <div><b id="statTime">00:00</b><span>已经</span></div>
+  </div>
+
+  <div class="foot">
+    <button class="hit" id="hit">我快到了 · 停</button>
+    <button class="mark" id="miss" style="display:none">没完成</button>
+    <button class="mark" id="mark">标记</button>
+  </div>
+</div>
+<div class="hint" id="hint">点一下开始</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const wordEl = $('word'), chipEl = $('chip'), sayEl = $('say');
+const remainEl = $('remain'), progEl = $('prog');
+const railEl = $('rail'), hitBtn = $('hit'), hintEl = $('hint');
+const heatEl = $('heat'), heatFill = $('heatFill'), heatPct = $('heatPct');
+const statStop = $('statStop'), statTime = $('statTime');
+const markBtn = $('mark'), missBtn = $('miss');
+
+const PRESETS = {
+  slow: { bpm: 50,  dropEvery: 0, dropCount: 0, cue: 'slow' },
+  mid:  { bpm: 80,  dropEvery: 0, dropCount: 0, cue: 'fast' },
+  fast: { bpm: 120, dropEvery: 0, dropCount: 0, cue: 'fast' },
+  pause:{ bpm: 0,   dropEvery: 0, dropCount: 0, cue: 'stop' },
+  edge: { bpm: 118, dropEvery: 8, dropCount: 2, cue: 'fast' }
+};
+const LEAD_MS = 110;
+
+let cfg = { bpm: 0, dropEvery: 0, dropCount: 0, cue: '', line: '' };
+let running = false, audio = null;
+let beatIndex = 0, lastBeatAt = 0, lastSoundBeat = -1, dropNow = false;
+let env = null, envStartAt = 0, envDone = false, lastEnvSig = '', envEndAt = 0;
+let paused = false, pauseStartedAt = 0, pausedTotal = 0;
+
+// 热度
+const HEAT = { lowStep: 3, highStep: 1, split: 66, holdMs: 650, decay: 1.5, drain: 4, edgeAt: 90 };
+let heat = 0, heatHolding = false, heatHoldAt = 0, heatEdgeFired = false, lastHeatAt = 0;
+let keyW = false, keyS = false;   // W 按住升，S 按住降
+
+// 统计
+let stopCount = 0, startedAt = 0, lastFrame = 0;
+
+const ball = document.createElement('div');
+ball.className = 'ball'; ball.dataset.dim = '0';
+railEl.appendChild(ball);
+for (let i = 1; i <= 3; i++) {
+  const t = document.createElement('div');
+  t.className = 'tick'; t.style.top = (i * 25) + '%';
+  railEl.appendChild(t);
+}
+
+function tick(strong) {
+  if (!audio) return;
+  const t = audio.currentTime;
+  const osc = audio.createOscillator(), g = audio.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(strong ? 1180 : 840, t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(strong ? 0.28 : 0.16, t + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+  osc.connect(g).connect(audio.destination);
+  osc.start(t); osc.stop(t + 0.1);
+}
+
+// 包络插值：默认用 smoothstep（S 形过渡，像呼吸），可用 easing:"linear" 切回匀速
+let useSmooth = true;
+function envInterp(list, sec) {
+  if (!list || !list.length) return 0;
+  if (sec <= list[0].t) return list[0].bpm;
+  for (let i = 1; i < list.length; i++) {
+    if (sec <= list[i].t) {
+      const a = list[i-1], b = list[i], span = b.t - a.t;
+      if (span <= 0) return b.bpm;
+      const k = (sec - a.t) / span;
+      const e = useSmooth ? k * k * (3 - 2 * k) : k;
+      return a.bpm + (b.bpm - a.bpm) * e;
+    }
+  }
+  return list[list.length-1].bpm;
+}
+function envLine(list, sec) {
+  let cur = '';
+  for (const p of list) { if (p.t > sec) break; if (p.line) cur = p.line; }
+  return cur;
+}
+function envPick(list, sec, key) {
+  let cur = '';
+  for (const p of list) { if (p.t > sec) break; if (p[key]) cur = p[key]; }
+  return cur;
+}
+// 当前生效的“挑战段”（在那个点之后、持续 challenge.sec 秒内）
+function activeChallenge(list, sec) {
+  for (const p of list) {
+    if (!p.challenge) continue;
+    const end = p.t + p.challenge.sec;
+    if (sec >= p.t && sec < end) return { count: p.challenge.count, remain: end - sec };
+  }
+  return null;
+}
+function kindOf(bpm) {
+  if (bpm <= 0) return 'stop';
+  return bpm < 80 ? 'slow' : 'fast';
+}
+// 颜色只跟状态走
+function setCue(kind) {
+  const cue = kind === 'slow' ? 'slow' : (kind === 'stop' ? 'stop' : 'fast');
+  if (document.documentElement.dataset.cue !== cue) document.documentElement.dataset.cue = cue;
+}
+// 大字由剧本给；没给才用默认的三个字
+function setWord(text) {
+  if (wordEl.textContent !== text) wordEl.textContent = text;
+}
+
+let lastWord = '';
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 0;
+  lastFrame = now;
+
+  if (env && !envDone && !paused) {
+    const el = (now - envStartAt - pausedTotal) / 1000;
+    cfg.bpm = envInterp(env, el);
+    if (el >= env[env.length-1].t) {
+      envDone = true;
+      envEndAt = now;
+      cfg.bpm = env[env.length-1].bpm;
+    }
+  }
+  // 自由段：考核时间到了但最后不是 0 —— 不加时、不减速，
+  // 就在最后那个 BPM 上下摆，一直到他按停。
+  if (env && envDone && !paused) {
+    const base = env[env.length-1].bpm;
+    if (base > 0) {
+      const t = (now - envEndAt) / 1000;
+      cfg.bpm = base + 25 * Math.sin(t * Math.PI * 2 / 8);
+    }
+  }
+
+  const bpm = paused ? 0 : cfg.bpm;
+  const active = bpm > 0;
+
+  if (!paused && active && running) {
+    if (!lastBeatAt) lastBeatAt = now;
+    const interval = 60000 / bpm;
+    while (now - lastBeatAt >= interval) {
+      lastBeatAt += interval; beatIndex++;
+      dropNow = cfg.dropEvery > 0 && cfg.dropCount > 0 &&
+        (beatIndex % cfg.dropEvery) >= (cfg.dropEvery - cfg.dropCount);
+    }
+    const nextAt = lastBeatAt + interval, nextIdx = beatIndex + 1;
+    if (nextIdx !== lastSoundBeat && now >= nextAt - LEAD_MS) {
+      lastSoundBeat = nextIdx;
+      const nd = cfg.dropEvery > 0 && cfg.dropCount > 0 &&
+        (nextIdx % cfg.dropEvery) >= (cfg.dropEvery - cfg.dropCount);
+      if (!nd) { tick(nextIdx % 4 === 0); if (navigator.vibrate) navigator.vibrate(6); }
+    }
+  } else {
+    lastBeatAt = now; dropNow = false;
+  }
+
+  let phase = 0;
+  if (active && running) {
+    phase = ((now - lastBeatAt) / (60000 / bpm)) % 1;
+    if (phase < 0) phase += 1;
+  }
+  const h = railEl.clientHeight || 200;
+  const rr = 8;
+  const y01 = (1 + Math.cos(phase * Math.PI * 2)) / 2; // 1 = 底（拍点），0 = 顶
+  ball.style.top = (rr + (h - 2 * rr) * y01).toFixed(1) + 'px';
+  ball.dataset.dim = (active && !dropNow && !paused) ? '0' : '1';
+
+  // ── 热度 ──
+  if (!running) { heat = 0; }
+  else {
+    if (keyW) heat = Math.min(100, heat + 26 * dt);
+    if (keyS) heat = Math.max(0, heat - 26 * dt);
+    if (!keyW && !keyS) {
+      if (heatHolding && now - heatHoldAt > HEAT.holdMs) {
+        heat = Math.max(0, heat - 21 * dt);      // 鼠标按住退潮
+      } else if (!heatHolding) {
+        heat = Math.max(0, heat - (active ? HEAT.decay : HEAT.drain) * dt);
+      }
+    }
+  }
+  heatFill.style.height = heat.toFixed(1) + '%';
+  heatPct.textContent = Math.round(heat) + '%';
+  const edge = heat >= HEAT.edgeAt;
+  heatEl.dataset.edge = edge ? '1' : '0';
+  if (edge && !heatEdgeFired) {
+    heatEdgeFired = true;
+    report(snapshot({ action: 'edge', heat: Math.round(heat) }));
+  } else if (!edge) {
+    heatEdgeFired = false;
+  }
+  // 热度定期上报（每 2 秒一次），让岸能看到完整曲线
+  if (running && now - lastHeatAt >= 2000) {
+    lastHeatAt = now;
+    report(snapshot({ action: 'heat' }));
+  }
+
+  const secNow = (now - envStartAt - pausedTotal) / 1000;
+
+  const kind = paused ? 'stop' : (cfg.cue || kindOf(bpm));
+  setCue(kind);
+
+  // 大字：剧本里写了就用剧本的，没写才用默认三档
+  const autoWord = kind === 'stop' ? '停' : (kind === 'slow' ? '慢一点' : '继续');
+  const envWord = env ? envPick(env, secNow, 'word') : '';
+  const curWord = paused ? '停' : (envWord || autoWord);
+  setWord(curWord);
+
+  // 芯片跟着 BPM 走
+  const wordKey = kind + '|' + Math.round(bpm);
+  if (wordKey !== lastWord) {
+    lastWord = wordKey;
+    chipEl.textContent = active
+      ? (bpm >= 240 ? '狂飙' : bpm >= 190 ? '极速' : bpm >= 150 ? '高速' : bpm >= 100 ? '快速' : bpm >= 75 ? '均速' : '慢速')
+        + ' · ' + Math.round(bpm) + ' 拍/分'
+      : '停';
+  }
+
+  const lineNow = env ? (envPick(env, secNow, 'line') || cfg.line) : cfg.line;
+  if (sayEl.textContent !== (lineNow || '')) sayEl.textContent = lineNow || '';
+
+  const chal = env ? activeChallenge(env, secNow) : null;
+  if (chal) {
+    remainEl.textContent = `挑战 ${chal.count} 次 · 剩 ${chal.remain.toFixed(1)} 秒`;
+    progEl.style.width = '100%';
+    missBtn.style.display = '';
+  } else if (env) {
+    missBtn.style.display = 'none';
+    const total = env[env.length-1].t;
+    const el = Math.max(0, secNow);
+    if (envDone) {
+      remainEl.textContent = env[env.length-1].bpm > 0 ? '自由段 · 到你就按' : '结束了';
+      progEl.style.width = '100%';
+    } else {
+      const left = Math.max(0, total - el);
+      const mm = String(Math.floor(left / 60)).padStart(2, '0');
+      const ss = String(Math.floor(left % 60)).padStart(2, '0');
+      remainEl.textContent = (paused ? '已停 · ' : '还剩 ') + mm + ':' + ss;
+      progEl.style.width = (el / total * 100).toFixed(2) + '%';
+    }
+  } else {
+    missBtn.style.display = 'none';
+    remainEl.textContent = '';
+    progEl.style.width = '0';
+  }
+
+  // 统计：已经多久
+  if (running && startedAt) {
+    const s = Math.max(0, Math.floor((now - startedAt - pausedTotal) / 1000));
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    const txt = mm + ':' + ss;
+    if (statTime.textContent !== txt) statTime.textContent = txt;
+  }
+}
+
+function snapshot(extra = {}) {
+  const now = performance.now();
+  return {
+    at: Date.now(), bpm: Math.round(cfg.bpm), cue: cfg.cue,
+    heat: Math.round(heat),
+    elapsed: env ? Math.round((now - envStartAt - pausedTotal) / 10) / 100 : null,
+    total: env ? env[env.length-1].t : null,
+    beats: beatIndex, stops: stopCount, ...extra
+  };
+}
+function report(p) {
+  fetch('/hit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).catch(() => {});
+}
+
+// 热度条：点一下 +
+heatEl.addEventListener('pointerdown', ev => {
+  ev.stopPropagation();
+  ev.preventDefault();
+  heat = Math.min(100, heat + (heat > HEAT.split ? HEAT.highStep : HEAT.lowStep));
+  heatHolding = true;
+  heatHoldAt = performance.now();
+});
+addEventListener('pointerup', () => { heatHolding = false; });
+addEventListener('pointercancel', () => { heatHolding = false; });
+
+// 键盘：W 按住升，S 按住降
+addEventListener('keydown', ev => {
+  const k = ev.key.toLowerCase();
+  if (k === 'w') { keyW = true; ev.preventDefault(); }
+  if (k === 's') { keyS = true; ev.preventDefault(); }
+});
+addEventListener('keyup', ev => {
+  const k = ev.key.toLowerCase();
+  if (k === 'w') keyW = false;
+  if (k === 's') keyS = false;
+});
+addEventListener('blur', () => { keyW = false; keyS = false; });
+
+// 「标记」：只留个点，不暂停
+markBtn.addEventListener('click', ev => {
+  ev.stopPropagation();
+  report(snapshot({ action: 'mark' }));
+  markBtn.dataset.flash = '1';
+  setTimeout(() => { markBtn.dataset.flash = '0'; }, 260);
+});
+
+// 「没完成」：挑战段专用，只记一笔
+missBtn.addEventListener('click', ev => {
+  ev.stopPropagation();
+  report(snapshot({ action: 'miss' }));
+  missBtn.dataset.flash = '1';
+  setTimeout(() => { missBtn.dataset.flash = '0'; }, 260);
+});
+
+hitBtn.addEventListener('click', ev => {
+  ev.stopPropagation();
+  const now = performance.now();
+  if (!paused) {
+    paused = true; pauseStartedAt = now; stopCount++;
+    statStop.textContent = stopCount;
+    report(snapshot({ action: 'hold' }));
+    hitBtn.dataset.on = '1'; hitBtn.textContent = '继续';
+  } else {
+    paused = false; pausedTotal += now - pauseStartedAt;
+    lastBeatAt = now; lastSoundBeat = -1;
+    report(snapshot({ action: 'resume', heldMs: Math.round(now - pauseStartedAt) }));
+    hitBtn.dataset.on = '0'; hitBtn.textContent = '我快到了 · 停';
+  }
+});
+
+async function poll() {
+  try {
+    const r = await fetch('bpm.json?t=' + Date.now(), { cache: 'no-store' });
+    apply(await r.json());
+  } catch (e) {}
+  setTimeout(poll, 700);
+}
+
+function apply(j) {
+  if (!j || typeof j !== 'object') return;
+
+  if (j.mode === 'envelope' && Array.isArray(j.envelope)) {
+    const sig = JSON.stringify(j.envelope) + '|' + (j.line || '');
+    if (sig !== lastEnvSig) {
+      lastEnvSig = sig;
+      env = j.envelope
+        .filter(p => p && Number.isFinite(p.t) && Number.isFinite(p.bpm))
+        .map(p => ({
+          t: +p.t,
+          bpm: Math.max(0, Math.min(310, +p.bpm)),
+          line: typeof p.line === 'string' ? p.line : '',
+          word: typeof p.word === 'string' ? p.word : '',
+          challenge: (p.challenge && Number.isFinite(+p.challenge.sec) && Number.isFinite(+p.challenge.count))
+            ? { sec: +p.challenge.sec, count: +p.challenge.count } : null
+        }))
+        .sort((a, b) => a.t - b.t);
+      envStartAt = performance.now(); envDone = false;
+      paused = false; pauseStartedAt = 0; pausedTotal = 0;
+      hitBtn.dataset.on = '0'; hitBtn.textContent = '我快到了 · 停';
+      cfg.bpm = env.length ? env[0].bpm : 0;
+      cfg.cue = typeof j.cue === 'string' ? j.cue : '';
+      lastBeatAt = performance.now(); lastSoundBeat = -1; dropNow = false; beatIndex = 0;
+      heat = 0; heatEdgeFired = false;
+      stopCount = 0; statStop.textContent = '0';
+      startedAt = performance.now();
+    }
+    cfg.line = typeof j.line === 'string' ? j.line : '';
+    cfg.dropEvery = Number.isFinite(j.dropEvery) ? j.dropEvery : 0;
+    cfg.dropCount = Number.isFinite(j.dropCount) ? j.dropCount : 0;
+    useSmooth = j.easing !== 'linear';
+    return;
+  }
+
+  env = null; envDone = true; lastEnvSig = '';
+
+  const stage = PRESETS[j.stage] ? j.stage : 'slow';
+  const p = PRESETS[stage];
+  const nextBpm = Number.isFinite(j.bpm) ? j.bpm : p.bpm;
+  const changed = stage !== cfg.stage || nextBpm !== cfg.bpm;
+
+  cfg.stage = stage;
+  cfg.bpm = Math.max(0, Math.min(310, nextBpm));
+  cfg.cue = typeof j.cue === 'string' ? j.cue : p.cue;
+  cfg.dropEvery = Number.isFinite(j.dropEvery) ? j.dropEvery : p.dropEvery;
+  cfg.dropCount = Number.isFinite(j.dropCount) ? j.dropCount : p.dropCount;
+  cfg.line = typeof j.line === 'string' ? j.line : cfg.line;
+
+  if (changed) {
+    lastBeatAt = performance.now(); lastSoundBeat = -1; dropNow = false;
+    if (cfg.bpm === 0) beatIndex = 0;
+  }
+}
+
+function start() {
+  if (running) return;
+  running = true;
+  audio = new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  lastBeatAt = performance.now();
+  startedAt = performance.now();
+  hintEl.style.opacity = '0';
+  poll();
+}
+
+addEventListener('pointerdown', start);
+addEventListener('keydown', start);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
